@@ -45,6 +45,13 @@ window.MODULES = {
   timecode: { label: 'Timecode', kind: 'table',
     blurb: 'Every body that needs TC, how it syncs, who jams it.',
     fields: [['device','Camera / device'],['op','Operator'],['method','Sync','select:Tentacle|Jam|TOD/QR|Genlock|None'],['box','Box #'],['jammed','Jammed at','time'],['notes','Notes']] },
+  wireless: { label: 'Wireless', kind: 'wireless',
+    blurb: 'Every TX and RX across everyone\'s kits, each receiver\'s channel plan, a sync sheet, and checks before prep. Push to the units with Wisycom BT.' },
+  // the Wireless page edits these two lists; they are not tabs of their own
+  radios: { label: 'Units', kind: 'table', hidden: true,
+    fields: [['label','TX/RX #'],['model','Model','select:MTP61|MTP60|MTP40S|MTH610|MCR54|MCR54-DUAL|MCR42|MRK960|Other TX|Other RX'],['owner','Owner'],['band','Band'],['fw','Firmware'],['serial','Serial'],['notes','Notes']] },
+  rfplan: { label: 'Channel plan', kind: 'table', hidden: true,
+    fields: [['rx','Receiver','radio_rx'],['ch','Ch','select:1|2|3|4'],['freq','MHz','mhz'],['tx','Transmitter','radio_tx'],['talent','Talent / use'],['name','Channel name'],['notes','Notes']] },
   cameras: { label: 'Cameras', kind: 'table',
     blurb: 'Bodies, operators, lenses, support.',
     fields: [['letter','Cam'],['body','Body'],['op','Operator'],['lens','Lens'],['support','Support','select:Sticks|Handheld|Gimbal|Jib|Drone|Car'],['notes','Notes']] },
@@ -74,7 +81,7 @@ window.MODULES = {
 window.DEPARTMENTS = {
   sound: { label: 'Sound', icon: '🎙', blurb: 'Mic talent, run RF, timecode and comms.',
     roles: ['Supervisor / A1','Mixer','A2 / utility','Comms','RF coordinator'],
-    modules: ['sources','timeline','schedule','locations','talent','freqs','kitpool','timecode','comms','crew','logistics','updates'],
+    modules: ['sources','timeline','schedule','locations','talent','freqs','wireless','kitpool','timecode','comms','crew','logistics','updates'],
     terms: { on: 'Mic', off: 'Wrap', talent: 'Talent', lane: 'Mixer' } },
   camera: { label: 'Camera', icon: '🎥', blurb: 'Bodies, operators, lenses, media and TC.',
     roles: ['DP','Camera operator','1st AC','2nd AC','DIT','Drone pilot'],
@@ -116,3 +123,7 @@ window.SOURCES = {
     { id: 'onedrive', label: 'OneDrive / SharePoint', server: 'Microsoft 365', live: false },
   ],
 };
+
+// Wireless: firmware the Wisycom BT app needs (Wisycom BT listing on the App Store, checked Nov 28 2026)
+window.WISY_BT_MIN = { 'MTP61':'1.0.0', 'MTP60':'1.6.0', 'MTH610':'1.2.0', 'MCR54':'1.23.0', 'MCR54-DUAL':'1.23.0' };
+window.WISY_BT_APP = 'https://apps.apple.com/us/app/wisycom-bt/id1589199901';

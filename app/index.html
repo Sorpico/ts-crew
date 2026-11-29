@@ -64,6 +64,13 @@ td.del{width:1%;white-space:nowrap}
 .proto{background:var(--warn-bg);color:var(--warn);font-size:.8rem;padding:6px 10px;border-radius:6px;margin-top:10px}
 .seg2{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}.seg2 button{padding:6px 10px;font-size:.85rem}.seg2 button.on{background:var(--inv);color:var(--inv-ink);border-color:var(--inv)}
 .soon{font:600 .62rem var(--f-m);text-transform:uppercase;opacity:.7;margin-left:2px}
+.mic-sum{display:flex;gap:14px;flex-wrap:wrap;font:600 .8rem var(--f-m);color:var(--muted);margin:0 0 8px}
+.wzf{display:flex;flex-direction:column;gap:2px}.wzf span{font:600 .65rem var(--f-m);text-transform:uppercase;color:var(--muted)}
+.wz-bt{display:flex;justify-content:space-between;align-items:center;gap:12px;background:var(--panel);border:1px solid var(--accent);border-radius:10px;padding:10px 12px;margin-bottom:10px}
+.wz-bt .btn{white-space:nowrap;text-decoration:none}
+.checks{display:grid;gap:6px}.ck{padding:7px 10px;border-radius:8px;font-size:.88rem;background:var(--tint)}.ck-bad{background:#3a1a1a;color:#f3a3a3}.ck-warn{background:var(--warn-bg);color:var(--warn)}.ck-info{color:var(--muted)}
+:root[data-mode=light] .ck-bad{background:#fde3e3;color:#9b1c1c}
+@media (max-width:640px){.wz-bt{flex-direction:column;align-items:stretch}}
 .drop{display:flex;flex-direction:column;align-items:center;gap:4px;padding:26px 16px;border:2px dashed var(--line);border-radius:12px;background:var(--panel);cursor:pointer;text-align:center}
 .drop b{font:700 1.25rem var(--f-d)}.drop.over{border-color:var(--accent);background:var(--tint)}
 .srcrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:start;margin:10px 0}.srcrow textarea{min-height:70px}
@@ -96,7 +103,7 @@ function applyMode(){document.documentElement.dataset.mode=mode();}
 applyMode();
 var MODEBTN=function(){return '<button data-a="mode" aria-label="Switch theme">'+(mode()==='dark'?'☀ Light':'☾ Dark')+'</button>';};
 var store=load();
-store.jobs.forEach(function(j){if(j.modules.indexOf('sources')<0)j.modules.unshift('sources');if(j.modules.indexOf('locations')<0){var i=j.modules.indexOf('timeline');j.modules.splice(i>=0?i+1:j.modules.length,0,'locations');}});
+store.jobs.forEach(function(j){if(j.modules.indexOf('sources')<0)j.modules.unshift('sources');if(j.dept==='sound'&&j.modules.indexOf('wireless')<0){var fi=j.modules.indexOf('freqs');j.modules.splice(fi>=0?fi+1:j.modules.length,0,'wireless');}if(j.modules.indexOf('locations')<0){var i=j.modules.indexOf('timeline');j.modules.splice(i>=0?i+1:j.modules.length,0,'locations');}});
 var view={screen:store.jobs.length?'home':'new',step:0,draft:null,job:null,tab:null,day:0};
 
 function load(){try{return JSON.parse(localStorage.getItem(KEY))||{jobs:[]};}catch(e){return {jobs:[]};}}
@@ -136,7 +143,7 @@ function wizard(){
  }else if(s===2){
   h+='<div class="grid">'+D[d.dept].roles.map(function(r){return '<button class="pick'+(d.role===r?' sel':'')+'" data-role="'+esc(r)+'"><b>'+esc(r)+'</b></button>';}).join('')+'</div>';
  }else{
-  h+='<p class="muted">Pre-picked for '+esc(D[d.dept].label)+'. Core modules are always on.</p><div class="mods">'+Object.keys(M).map(function(k){var m=M[k],on=d.modules.indexOf(k)>=0;return '<label class="mod'+(m.core?' core':'')+'"><input type="checkbox" data-mod="'+k+'"'+(on?' checked':'')+(m.core?' disabled':'')+'><div><b>'+esc(m.label)+'</b><small>'+esc(m.blurb)+'</small></div></label>';}).join('')+'</div>';
+  h+='<p class="muted">Pre-picked for '+esc(D[d.dept].label)+'. Core modules are always on.</p><div class="mods">'+Object.keys(M).filter(function(k){return !M[k].hidden;}).map(function(k){var m=M[k],on=d.modules.indexOf(k)>=0;return '<label class="mod'+(m.core?' core':'')+'"><input type="checkbox" data-mod="'+k+'"'+(on?' checked':'')+(m.core?' disabled':'')+'><div><b>'+esc(m.label)+'</b><small>'+esc(m.blurb)+'</small></div></label>';}).join('')+'</div>';
  }
  var ok=s===0?!!d.dept:s===1?!!d.name.trim():s===2?!!d.role:true;
  h+='<div class="nav"><button data-a="back"'+(s===0?' disabled':'')+'>Back</button><button class="pri" data-a="next"'+(ok?'':' disabled')+'>'+(s===3?'Create job':'Next')+'</button></div>';
@@ -144,7 +151,7 @@ function wizard(){
 }
 
 function createJob(){
- var d=view.draft,mods=Object.keys(M).filter(function(k){return M[k].core||d.modules.indexOf(k)>=0;});
+ var d=view.draft,mods=Object.keys(M).filter(function(k){return !M[k].hidden&&(M[k].core||d.modules.indexOf(k)>=0);});
  // keep the department's tab order, then any extras
  var order=D[d.dept].modules.filter(function(k){return mods.indexOf(k)>=0;}).concat(mods.filter(function(k){return D[d.dept].modules.indexOf(k)<0;}));
  var j={id:uid(),dept:d.dept,name:d.name.trim(),client:d.client,location:d.location,start:d.start,ndays:+d.ndays||1,role:d.role,modules:order,data:{},created:new Date().toISOString()};
@@ -171,6 +178,7 @@ function fieldsFor(j,k){return (M[k].fields||[]).map(function(f){return {key:f[0
 function moduleView(j,k){
  var kind=M[k].kind;
  if(kind==='sources')return sourcesView(j);
+ if(kind==='wireless')return wirelessView(j);
  if(kind==='text')return '<textarea data-text="'+k+'" placeholder="Address, hotel, parking, meals…">'+esc(j.data[k]||'')+'</textarea>';
  if(kind==='log')return '<div class="bar"><input data-newlog placeholder="What changed?"><button class="pri" data-a="addlog">Add</button></div><div class="log">'+rows(j,k).map(function(r){return '<div><span class="mono muted" style="font-size:.78rem">'+esc(r.when)+'</span><br>'+esc(r.what)+'</div>';}).join('')+'</div>';
  if(kind==='cards')return cardsView(j,k);
@@ -185,6 +193,7 @@ function cell(j,k,r,f){
  if(f.type==='crew'){var c=rows(j,'crew');return '<td><select data-r="'+r.id+'" data-f="'+f.key+'"><option value=""></option>'+c.map(function(p){return '<option'+(v===p.name?' selected':'')+'>'+esc(p.name)+'</option>';}).join('')+'</select></td>';}
  if(f.type==='loc'){var L=rows(j,'locations');return '<td><select data-r="'+r.id+'" data-f="'+f.key+'"><option value=""></option>'+L.map(function(p){return '<option'+(v===p.name?' selected':'')+'>'+esc(p.name)+'</option>';}).join('')+'</select></td>';}
  if(f.type==='address'){return '<td><div><div contenteditable data-r="'+r.id+'" data-f="'+f.key+'" style="outline:none;min-width:160px;min-height:1.4em">'+esc(v||'')+'</div>'+(v?'<a class="map" href="'+maplink(v)+'" target="_blank" rel="noopener">Map ↗</a>':'')+'</div></td>';}
+ if(f.type==='radio_rx'||f.type==='radio_tx'){var want=f.type==='radio_rx',R=rows(j,'radios').filter(function(x){return isRx(x.model)===want;});return '<td><select data-r="'+r.id+'" data-f="'+f.key+'"><option value=""></option>'+R.map(function(p){return '<option value="'+p.id+'"'+(v===p.id?' selected':'')+'>'+esc((p.label||'?')+' · '+(p.model||'')+(p.owner?' · '+p.owner:''))+'</option>';}).join('')+'</select></td>';}
  if(f.type==='role'){return '<td><select data-r="'+r.id+'" data-f="'+f.key+'"><option value=""></option>'+D[j.dept].roles.map(function(p){return '<option'+(v===p?' selected':'')+'>'+esc(p)+'</option>';}).join('')+'</select></td>';}
  if(f.type&&f.type.indexOf('select:')===0){return '<td><select data-r="'+r.id+'" data-f="'+f.key+'"><option value=""></option>'+f.type.slice(7).split('|').map(function(p){return '<option'+(v===p?' selected':'')+'>'+esc(p)+'</option>';}).join('')+'</select></td>';}
  if(f.type==='check'){return '<td><input type="checkbox" style="width:auto" data-r="'+r.id+'" data-f="'+f.key+'"'+(v?' checked':'')+'></td>';}
@@ -197,7 +206,7 @@ function tableView(j,k,list){
  var h='<div class="bar"><button class="pri" data-add="'+k+'">+ Add row</button><span class="muted">'+list.length+' rows · tap a cell to edit</span></div>';
  if(!list.length)return h+'<div class="empty">Nothing here yet.</div>';
  return h+'<div class="tbl"><table><thead><tr>'+fs.map(function(f){return '<th>'+esc(f.label)+'</th>';}).join('')+'<th></th></tr></thead><tbody>'+
- list.map(function(r){return '<tr>'+fs.map(function(f){return cell(j,k,r,f).replace('<td','<td data-l="'+esc(f.label)+'"');}).join('')+'<td class="del"><button class="link" data-del="'+r.id+'">✕</button></td></tr>';}).join('')+'</tbody></table></div>';
+ list.map(function(r){return '<tr>'+fs.map(function(f){return cell(j,k,r,f).replace('<td','<td data-l="'+esc(f.label)+'"');}).join('')+'<td class="del"><button class="link" data-dk="'+k+'" data-del="'+r.id+'">✕</button></td></tr>';}).join('')+'</tbody></table></div>';
 }
 
 function cardsView(j,k){
@@ -393,6 +402,42 @@ function reviewView(j,r){
  return h;
 }
 
+
+// ---------- WIRELESS: plan + check RF across everyone's kits; Wisycom BT does the Bluetooth push ----------
+function isRx(m){return /^(MCR|MRK|Other RX)/.test(m||'');}
+function vcmp(a,b){a=String(a||'').split('.').map(Number);b=String(b||'').split('.').map(Number);for(var i=0;i<3;i++){var x=a[i]||0,y=b[i]||0;if(x!==y)return x<y?-1:1;}return 0;}
+var wz={model:'MTP61',qty:4,owner:'',start:1};
+function wirelessChecks(j){
+ var R=rows(j,'radios'),P=rows(j,'rfplan'),out=[],byId={};R.forEach(function(r){byId[r.id]=r;});
+ R.forEach(function(r){var min=(window.WISY_BT_MIN||{})[r.model];if(min&&r.fw&&vcmp(r.fw,min)<0)out.push(['warn',(r.label||r.model)+' ('+(r.owner||'no owner')+') is on firmware '+r.fw+'; Wisycom BT needs '+min+' or higher.']);});
+ var nofw=R.filter(function(r){return (window.WISY_BT_MIN||{})[r.model]&&!r.fw;});if(nofw.length)out.push(['info',nofw.length+' unit'+(nofw.length>1?'s have':' has')+' no firmware entered ('+nofw.slice(0,6).map(function(r){return r.label||r.model;}).join(', ')+(nofw.length>6?'…':'')+').']);
+ var fq=P.filter(function(p){return parseFloat(p.freq);}).map(function(p){return {p:p,f:parseFloat(p.freq)};}).sort(function(a,b){return a.f-b.f;});
+ for(var i=1;i<fq.length;i++){var d=fq[i].f-fq[i-1].f;if(d===0)out.push(['bad','Duplicate frequency '+fq[i].f.toFixed(3)+' MHz ('+lab(fq[i-1].p)+' and '+lab(fq[i].p)+').']);else if(d<0.3)out.push(['warn',fq[i-1].f.toFixed(3)+' and '+fq[i].f.toFixed(3)+' MHz are only '+(d*1000).toFixed(0)+' kHz apart.']);}
+ var txUse={};P.forEach(function(p){if(p.tx){(txUse[p.tx]=txUse[p.tx]||[]).push(p);}});Object.keys(txUse).forEach(function(t){if(txUse[t].length>1)out.push(['bad',((byId[t]||{}).label||'A transmitter')+' is assigned to '+txUse[t].length+' channels.']);});
+ var slot={};P.forEach(function(p){if(p.rx&&p.ch){var k=p.rx+'#'+p.ch;if(slot[k])out.push(['bad',((byId[p.rx]||{}).label||'A receiver')+' channel '+p.ch+' is used twice.']);slot[k]=1;}});
+ P.forEach(function(p){if(p.tx&&!p.freq)out.push(['info',lab(p)+': no frequency yet.']);});
+ var rank={bad:0,warn:1,info:2};out.sort(function(a,b){return rank[a[0]]-rank[b[0]];});
+ return out;
+ function lab(p){return ((byId[p.rx]||{}).label||'?')+' ch'+(p.ch||'?');}
+}
+function wirelessView(j){
+ var R=rows(j,'radios'),P=rows(j,'rfplan'),byId={};R.forEach(function(r){byId[r.id]=r;});
+ var tx=R.filter(function(r){return !isRx(r.model);}).length,rx=R.length-tx,chans=R.filter(function(r){return isRx(r.model);}).reduce(function(n,r){return n+(/DUAL/.test(r.model)?2:/MCR54/.test(r.model)?4:2);},0);
+ var h='<div class="wz-bt"><div><b>Push it to the units with Wisycom BT</b><div class="muted" style="font-size:.85rem">Plan and check here, then set frequencies, names and groups over Bluetooth in Wisycom\'s app (MTP61, MTP60, MCR54 and more). Sync each TX from its MCR54 by IR or Bluetooth.</div></div><a class="btn" href="'+esc(window.WISY_BT_APP)+'" target="_blank" rel="noopener">Open Wisycom BT ↗</a></div>';
+ h+='<div class="mic-sum"><span>'+tx+' TX</span><span>'+rx+' RX ('+chans+' channels)</span><span>'+P.filter(function(p){return p.freq;}).length+' frequencies set</span></div>';
+ var C=wirelessChecks(j);
+ h+='<h2>Checks</h2>'+(C.length?'<div class="checks">'+C.map(function(c){return '<div class="ck ck-'+c[0]+'">'+esc(c[1])+'</div>';}).join('')+'</div>':'<div class="empty">No problems found.</div>')+'<p class="muted" style="font-size:.8rem">Checks catch duplicates, tight spacing, double-booked TX and old firmware. They are not an intermod calculation; run the final plan through Wisycom Manager or your coordination software.</p>';
+ // sync sheet
+ var rxs=R.filter(function(r){return isRx(r.model);});
+ h+='<h2>Sync sheet</h2>'+(rxs.length?'<div class="cards" style="grid-template-columns:repeat(auto-fill,minmax(260px,1fr))">'+rxs.map(function(r){var mine=P.filter(function(p){return p.rx===r.id;}).sort(function(a,b){return (+a.ch||9)-(+b.ch||9);});
+  return '<div class="card"><div class="bd"><b>'+esc(r.label||'?')+'</b> <span class="chip">'+esc(r.model||'')+'</span><div class="muted" style="font-size:.8rem">'+esc(r.owner||'')+(r.fw?' · fw '+esc(r.fw):'')+'</div>'+(mine.length?mine.map(function(p){var t=byId[p.tx];return '<div class="ln"><span>Ch '+esc(p.ch||'?')+'</span><span><b>'+esc(p.freq||'—')+'</b> · '+esc(t?(t.label||t.model):'no TX')+(p.talent?' · '+esc(p.talent):'')+'</span></div>';}).join(''):'<div class="muted" style="font-size:.8rem;margin-top:4px">No channels planned.</div>')+'</div></div>';}).join('')+'</div>':'<div class="empty">Add receivers below to get a sync sheet.</div>');
+ // quick add + units
+ h+='<h2>Units</h2><div class="bar" style="align-items:flex-end"><label class="wzf"><span>Model</span><select data-wz="model">'+M.radios.fields[1][2].slice(7).split('|').map(function(m){return '<option'+(wz.model===m?' selected':'')+'>'+m+'</option>';}).join('')+'</select></label><label class="wzf"><span>Qty</span><input data-wz="qty" type="number" min="1" max="40" value="'+wz.qty+'" style="width:5em"></label><label class="wzf"><span>Owner</span><input data-wz="owner" placeholder="e.g. Joel" value="'+esc(wz.owner)+'" style="width:9em"></label><label class="wzf"><span>Start #</span><input data-wz="start" type="number" min="1" value="'+wz.start+'" style="width:5em"></label><button class="pri" data-a="wzadd">Add units</button></div>';
+ h+=tableView(j,'radios',R).replace(/^<div class="bar">.*?<\/div>/,'');
+ h+='<h2>Channel plan</h2>'+tableView(j,'rfplan',P);
+ return h;
+}
+
 // ---------- EVENTS ----------
 app.addEventListener('click',function(e){
  var b=e.target.closest('button,[data-open]');if(!b)return;
@@ -403,7 +448,7 @@ app.addEventListener('click',function(e){
  if(b.dataset.tab){view.tab=b.dataset.tab;view.edit=false;return render();}
  if(b.dataset.day){view.day=+b.dataset.day;return render();}
  if(b.dataset.add){var r={id:uid()};if(b.dataset.add==='timeline')r.day=view.day;rows(j,b.dataset.add).push(r);save();return render();}
- if(b.dataset.del){var l=rows(j,view.tab),i=l.findIndex(function(r){return r.id===b.dataset.del;});if(i>=0)l.splice(i,1);save();return render();}
+ if(b.dataset.del){var l=rows(j,b.dataset.dk||view.tab),i=l.findIndex(function(r){return r.id===b.dataset.del;});if(i>=0)l.splice(i,1);save();return render();}
  if(b.dataset.mailp){imp.mail=b.dataset.mailp;return render();}
  if(b.dataset.storep){imp.store=b.dataset.storep;return render();}
  if(b.dataset.gread){var t=imp.gmail[+b.dataset.gread];gmailRead(t.id,t.subject);return;}
@@ -417,6 +462,7 @@ app.addEventListener('click',function(e){
  if(a==='home'){view={screen:store.jobs.length?'home':'new',step:0};return render();}
  if(a==='back'){view.step--;return render();}
  if(a==='next'){if(view.step===3)return createJob();view.step++;return render();}
+ if(a==='wzadd'){var J=job(),R=rows(J,'radios'),pre=/^MCR|^MRK|RX/.test(wz.model)?'RX':'TX';for(var q=0;q<(+wz.qty||1);q++)R.push({id:uid(),model:wz.model,owner:wz.owner,label:pre+' '+((+wz.start||1)+q)});wz.start=(+wz.start||1)+(+wz.qty||1);save();return render();}
  if(a==='mode'){try{localStorage.setItem('crewsheet.mode',mode()==='dark'?'light':'dark');}catch(x){}applyMode();return render();}
  if(a==='edittable'){view.edit=!view.edit;return render();}
  if(a==='print')return window.print();
@@ -429,6 +475,7 @@ app.addEventListener('input',function(e){
  if(t.hasAttribute('data-paste')){imp.paste=t.value;var rb=app.querySelector('[data-a=readpaste]');if(rb)rb.disabled=!t.value.trim();return;}
  if(t.hasAttribute('data-gq')){imp.gq=t.value;return;}
  if(t.hasAttribute('data-dq')){imp.dq=t.value;var db=app.querySelector('[data-a=dsearch]');if(db)db.disabled=!t.value.trim();return;}
+ if(t.dataset.wz){wz[t.dataset.wz]=t.value;return;}
  if(t.dataset.text){job().data[t.dataset.text]=t.value;save();return;}
  if(t.dataset.r&&t.isContentEditable)setVal(t,t.textContent);
 });
@@ -437,14 +484,17 @@ app.addEventListener('change',function(e){
  if(t.id==='file'&&t.files[0]){var f=t.files[0];readFile(f).then(function(g){extract(g.text,g.kind,f.name,g.images);}).catch(function(e){imp.err=e.message||String(e);render();});return;}
  if(t.dataset.op!=null){imp.result.ops[+t.dataset.op].on=t.checked;var ab=app.querySelector('[data-a=apply]');if(ab)ab.textContent='Apply '+imp.result.ops.filter(function(o){return o.on;}).length+' changes';return;}
  if(t.dataset.take){imp.result[t.dataset.take]=t.checked;return;}
+ if(t.dataset.wz){wz[t.dataset.wz]=t.value;return;}
  if(t.dataset.mod){var m=view.draft.modules,i=m.indexOf(t.dataset.mod);if(t.checked&&i<0)m.push(t.dataset.mod);if(!t.checked&&i>=0)m.splice(i,1);return;}
  if(t.dataset.r)setVal(t,t.type==='checkbox'?t.checked:t.value,true);
 });
+function findRow(j,id){for(var k in j.data){var l=j.data[k];if(Array.isArray(l)){var r=l.find(function(x){return x&&x.id===id;});if(r)return r;}}return null;}
 function setVal(el,v,rerender){
- var j=job(),r=rows(j,view.tab).find(function(x){return x.id===el.dataset.r;});if(!r)return;
+ var j=job(),r=findRow(j,el.dataset.r);if(!r)return;
  if(el.dataset.d!=null){r[el.dataset.f]=r[el.dataset.f]||{};r[el.dataset.f][el.dataset.d]=v;}else r[el.dataset.f]=v;
- save();if(rerender&&(el.dataset.f==='day'))render();
+ save();if(rerender&&(el.dataset.f==='day'||view.tab==='wireless'))render();
 }
+
 app.addEventListener('dragover',function(e){var d=e.target.closest('#drop');if(d){e.preventDefault();d.classList.add('over');}});
 app.addEventListener('dragleave',function(e){var d=e.target.closest('#drop');if(d)d.classList.remove('over');});
 app.addEventListener('drop',function(e){var d=e.target.closest('#drop');if(!d)return;e.preventDefault();d.classList.remove('over');var f=e.dataTransfer.files[0];if(f)readFile(f).then(function(g){extract(g.text,g.kind,f.name,g.images);}).catch(function(x){imp.err=x.message||String(x);render();});});
