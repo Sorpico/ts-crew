@@ -103,7 +103,7 @@ function applyMode(){document.documentElement.dataset.mode=mode();}
 applyMode();
 var MODEBTN=function(){return '<button data-a="mode" aria-label="Switch theme">'+(mode()==='dark'?'☀ Light':'☾ Dark')+'</button>';};
 var store=load();
-store.jobs.forEach(function(j){if(j.modules.indexOf('sources')<0)j.modules.unshift('sources');if(j.dept==='sound'&&j.modules.indexOf('wireless')<0){var fi=j.modules.indexOf('freqs');j.modules.splice(fi>=0?fi+1:j.modules.length,0,'wireless');}if(j.modules.indexOf('locations')<0){var i=j.modules.indexOf('timeline');j.modules.splice(i>=0?i+1:j.modules.length,0,'locations');}});
+store.jobs.forEach(function(j){if(j.modules.indexOf('sources')<0)j.modules.unshift('sources');if(j.dept==='sound'&&j.modules.indexOf('wireless')<0){var fi=j.modules.indexOf('freqs');j.modules.splice(fi>=0?fi+1:j.modules.length,0,'wireless');}if(j.dept==='sound'&&j.modules.indexOf('soundbase')<0){var wi=j.modules.indexOf('wireless');j.modules.splice(wi>=0?wi+1:j.modules.length,0,'soundbase');}if(j.modules.indexOf('locations')<0){var i=j.modules.indexOf('timeline');j.modules.splice(i>=0?i+1:j.modules.length,0,'locations');}});
 var view={screen:store.jobs.length?'home':'new',step:0,draft:null,job:null,tab:null,day:0};
 
 function load(){try{return JSON.parse(localStorage.getItem(KEY))||{jobs:[]};}catch(e){return {jobs:[]};}}
@@ -179,6 +179,7 @@ function moduleView(j,k){
  var kind=M[k].kind;
  if(kind==='sources')return sourcesView(j);
  if(kind==='wireless')return wirelessView(j);
+ if(kind==='soundbase')return soundbaseView(j);
  if(kind==='text')return '<textarea data-text="'+k+'" placeholder="Address, hotel, parking, meals…">'+esc(j.data[k]||'')+'</textarea>';
  if(kind==='log')return '<div class="bar"><input data-newlog placeholder="What changed?"><button class="pri" data-a="addlog">Add</button></div><div class="log">'+rows(j,k).map(function(r){return '<div><span class="mono muted" style="font-size:.78rem">'+esc(r.when)+'</span><br>'+esc(r.what)+'</div>';}).join('')+'</div>';
  if(kind==='cards')return cardsView(j,k);
@@ -438,6 +439,100 @@ function wirelessView(j){
  return h;
 }
 
+
+// ---------- SOUNDBASE: import coordinated frequencies + exclusions, check the Wireless plan against them ----------
+var sb={pending:null,err:'',busy:''};
+function toMHz(v){if(typeof v!=='number'){var m=String(v==null?'':v).trim().match(/^(\d+(?:\.\d+)?)\s*(mhz|khz|hz)?$/i);if(!m)return null;v=+m[1];if(m[2]){var u=m[2].toLowerCase();if(u==='khz')v/=1e3;if(u==='hz')v/=1e6;}}var x=+v;if(!isFinite(x))return null;if(x>1e8)x/=1e6;else if(x>1e5)x/=1e3;return (x>=20&&x<=7000)?Math.round(x*1000)/1000:null;}
+function csvRows(t){var out=[],row=[],f='',q=false;t=String(t).replace(/^﻿/,'');for(var i=0;i<t.length;i++){var c=t[i];if(q){if(c==='"'){if(t[i+1]==='"'){f+='"';i++;}else q=false;}else f+=c;}else if(c==='"')q=true;else if(c===','||c===';'||c==='\t'){row.push(f);f='';}else if(c==='\n'||c==='\r'){if(c==='\r'&&t[i+1]==='\n')i++;row.push(f);if(row.some(function(x){return x.trim();}))out.push(row);row=[];f='';}else f+=c;}row.push(f);if(row.some(function(x){return x.trim();}))out.push(row);return out;}
+var SB_GUESS=[['freq',/freq|mhz|khz|^f$/i],['name',/name|channel|label|ch\b|source|talent/i],['group',/group|grp|bank/i],['zone',/zone|site|area|location/i],['device',/device|model|type|equipment|series|band/i],['start',/start|from|low/i],['stop',/stop|end|to|high/i],['active',/active|enabled|on/i],['notes',/note|comment|desc/i]];
+function sbParseCsv(text,name){
+ var R=csvRows(text);if(!R.length)throw new Error('Empty file.');
+ var excl=/exclusion/i.test(name),hdr=R[0],hasHdr=!hdr.some(function(h){return /^\s*-?\d+(\.\d+)?\s*$/.test(h);}),cols=hdr.length,map=[];
+ if(excl&&!hasHdr){map=['name','start','stop','active'];}
+ else if(hasHdr){hdr.forEach(function(h,i){var g=SB_GUESS.find(function(x){return x[1].test(h)&&map.indexOf(x[0])<0&&(excl||['start','stop','active'].indexOf(x[0])<0);});map[i]=g?g[0]:'';});}
+ var body=hasHdr?R.slice(1):R;
+ if(!excl&&map.indexOf('freq')<0){ // no header match: pick the column that is mostly frequencies
+  var best=-1,score=0;for(var c=0;c<cols;c++){var n=body.filter(function(r){return toMHz(r[c])!==null;}).length;if(n>score){score=n;best=c;}}
+  if(best>=0)map[best]='freq';
+  if(map.indexOf('name')<0){for(var c2=0;c2<cols;c2++){if(!map[c2]&&body.some(function(r){return /[a-z]/i.test(r[c2]||'');})){map[c2]='name';break;}}}
+ }
+ return {kind:excl?'exclusions':'frequencies',name:name,header:hasHdr?hdr:hdr.map(function(_,i){return 'Column '+(i+1);}),rows:body,map:map};
+}
+function sbParseJson(text,name){
+ var data=JSON.parse(text),found=[],ex=[];
+ (function walk(o,ctx){if(Array.isArray(o)){o.forEach(function(x){walk(x,ctx);});return;}if(!o||typeof o!=='object')return;
+  var nm=o.name||o.label||o.title||o.channelName||o.channel||'';var c2=Object.assign({},ctx);
+  if(/zone/i.test(o.type||'')||o.zones===undefined&&o.groups&&nm)c2.zone=nm;
+  var fk=Object.keys(o).find(function(k){return /^(freq|frequency|mhz|f)$/i.test(k)||/frequency$/i.test(k);});
+  var sk=Object.keys(o).find(function(k){return /^start/i.test(k);}),ek=Object.keys(o).find(function(k){return /^(stop|end)/i.test(k);});
+  if(fk&&toMHz(o[fk])!==null)found.push({freq:toMHz(o[fk]),name:String(nm||''),group:String(o.group||o.groupName||ctx.group||''),zone:String(o.zone||ctx.zone||''),device:String(o.device||o.model||o.deviceType||'')});
+  else if(sk&&ek&&toMHz(o[sk])!==null&&toMHz(o[ek])!==null)ex.push({name:String(nm||''),start:toMHz(o[sk]),stop:toMHz(o[ek]),active:o.active!==false&&o.enabled!==false});
+  for(var k in o){if(o[k]&&typeof o[k]==='object'){var c3=Object.assign({},c2);if(/group/i.test(k)&&nm&&!fk)c3.group=nm;if(/groups/i.test(k))c3.group=c2.group;walk(o[k],c3);}}
+ })(data,{});
+ return {kind:'json',name:name,freqs:found,excl:ex};
+}
+async function sbReadFile(f){
+ sb.err='';sb.pending=null;var t=await f.text(),ext=(f.name.split('.').pop()||'').toLowerCase();
+ try{
+  if(ext==='sbcoordsite'||ext==='json'||/^\s*[{\[]/.test(t))sb.pending=sbParseJson(t,f.name);
+  else sb.pending=sbParseCsv(t,f.name);
+  var n=sb.pending.kind==='json'?sb.pending.freqs.length+sb.pending.excl.length:sb.pending.rows.length;
+  if(!n)throw new Error('No frequencies found in '+f.name+'.');
+ }catch(e){
+  if(CAP.sample){sb.busy='Claude is reading '+f.name+'…';render();try{var r=await CAP.sample('Extract every wireless frequency and every exclusion range from this SoundBase export. Return ONLY JSON: {"freqs":[{"freq":MHz number,"name":"","group":"","zone":"","device":""}],"excl":[{"name":"","start":MHz,"stop":MHz,"active":true}]}. Convert kHz/Hz to MHz. No guessing.\n\nFILE '+f.name+':\n'+t.slice(0,90000),{modelTier:'quick',cache:false});var o=parseJSON(r.text);sb.pending={kind:'json',name:f.name+' (read by Claude)',freqs:(o.freqs||[]).filter(function(x){return toMHz(x.freq)!==null;}).map(function(x){x.freq=toMHz(x.freq);return x;}),excl:o.excl||[]};}catch(e2){sb.err=(e&&e.message)+' Claude could not read it either.';}sb.busy='';}
+  else sb.err=(e&&e.message)||String(e);
+ }
+ render();
+}
+function sbPendingRows(){var p=sb.pending;if(!p)return {f:[],x:[]};if(p.kind==='json')return {f:p.freqs,x:p.excl};
+ var objs=p.rows.map(function(r){var o={};p.map.forEach(function(k,i){if(k)o[k]=r[i];});return o;});
+ if(p.kind==='exclusions')return {f:[],x:objs.map(function(o){return {name:o.name||'',start:toMHz(o.start),stop:toMHz(o.stop),active:!/^(0|false|no|off)$/i.test(String(o.active||'1').trim())};}).filter(function(x){return x.start!==null&&x.stop!==null;})};
+ return {f:objs.map(function(o){return {freq:toMHz(o.freq),name:o.name||'',group:o.group||'',zone:o.zone||'',device:o.device||'',notes:o.notes||''};}).filter(function(x){return x.freq!==null;}),x:[]};}
+function sbApply(replace){var j=job(),r=sbPendingRows(),src=sb.pending.name;
+ if(replace){if(r.f.length)j.data.sbfreqs=[];if(r.x.length)j.data.sbexcl=[];}
+ r.f.forEach(function(x){rows(j,'sbfreqs').push(Object.assign({id:uid(),src:src},x,{freq:x.freq.toFixed(3)}));});
+ r.x.forEach(function(x){rows(j,'sbexcl').push({id:uid(),src:src,name:x.name,start:x.start.toFixed(3),stop:x.stop.toFixed(3),active:x.active});});
+ rows(j,'updates').unshift({id:uid(),when:new Date().toLocaleString(),what:'SoundBase import '+src+': '+r.f.length+' frequencies, '+r.x.length+' exclusions'+(replace?' (replaced previous list).':'.')});
+ sb.pending=null;save();render();}
+function sbCompare(j){
+ var F=rows(j,'sbfreqs'),X=rows(j,'sbexcl').filter(function(x){return x.active!==false;}),P=rows(j,'rfplan'),R=rows(j,'radios'),byId={};R.forEach(function(r){byId[r.id]=r;});
+ var set={};F.forEach(function(x){set[(+x.freq).toFixed(3)]=x;});
+ var lab=function(p){return ((byId[p.rx]||{}).label||'?')+' ch'+(p.ch||'?');};
+ var out=[];
+ P.forEach(function(p){var f=toMHz(p.freq);if(f===null)return;var k=f.toFixed(3);
+  if(F.length&&!set[k])out.push(['bad',lab(p)+' '+k+' MHz is not on the SoundBase coordinated list.']);
+  X.forEach(function(x){if(f>=+x.start&&f<=+x.stop)out.push(['bad',lab(p)+' '+k+' MHz falls inside exclusion '+(x.name||'')+' ('+x.start+'–'+x.stop+').']);});});
+ var used={};P.forEach(function(p){var f=toMHz(p.freq);if(f!==null)used[f.toFixed(3)]=1;});
+ var spare=F.filter(function(x){return !used[(+x.freq).toFixed(3)];});
+ return {issues:out,spare:spare};
+}
+function sbFill(j){ // put unused coordinated frequencies on channel-plan rows that have none, in order
+ var C=sbCompare(j),spare=C.spare.slice(),P=rows(j,'rfplan'),n=0;
+ P.forEach(function(p){if(!p.freq&&spare.length){var s=spare.shift();p.freq=(+s.freq).toFixed(3);if(!p.name&&s.name)p.name=s.name;n++;}});
+ rows(j,'updates').unshift({id:uid(),when:new Date().toLocaleString(),what:'Filled '+n+' empty channels from the SoundBase list.'});save();render();return n;}
+function soundbaseView(j){
+ var F=rows(j,'sbfreqs'),X=rows(j,'sbexcl'),h='';
+ h+='<label class="drop" id="sbdrop"><input type="file" id="sbfile" accept=".csv,.txt,.sbcoordsite,.json" hidden><b>Drop a SoundBase export</b><span class="muted">Frequency List CSV · Exclusion List CSV · Wireless Workbench CSV · .sbcoordsite</span></label>';
+ h+='<p class="muted" style="font-size:.82rem">In SoundBase: Share Site → Export Site as…, or the project menu → Download Frequency List (CSV). Columns are matched automatically; check them below before adding.</p>';
+ if(sb.busy)h+='<div class="busy"><b>'+esc(sb.busy)+'</b></div>';
+ if(sb.err)h+='<div class="proto">'+esc(sb.err)+'</div>';
+ if(sb.pending){var p=sb.pending,pr=sbPendingRows();
+  h+='<div class="review"><h2>'+esc(p.name)+'</h2><p class="muted">'+pr.f.length+' frequencies · '+pr.x.length+' exclusions found.</p>';
+  if(p.kind!=='json'){var opts=p.kind==='exclusions'?['','name','start','stop','active','notes']:['','freq','name','group','zone','device','notes'];
+   h+='<div class="tbl"><table><thead><tr>'+p.header.map(function(hh,i){return '<th>'+esc(hh)+'<br><select data-sbmap="'+i+'">'+opts.map(function(o){return '<option value="'+o+'"'+(p.map[i]===o?' selected':'')+'>'+(o||'ignore')+'</option>';}).join('')+'</select></th>';}).join('')+'</tr></thead><tbody>'+p.rows.slice(0,6).map(function(r){return '<tr>'+p.header.map(function(_,i){return '<td>'+esc(r[i]||'')+'</td>';}).join('')+'</tr>';}).join('')+'</tbody></table></div>'+(p.rows.length>6?'<p class="muted" style="font-size:.8rem">First 6 of '+p.rows.length+' rows.</p>':'');}
+  else h+='<p class="muted" style="font-size:.82rem">Read from the site file. SoundBase doesn\'t publish this file\'s layout, so check the list after adding.</p>';
+  h+='<div class="bar" style="margin-top:10px"><button class="pri" data-a="sbreplace">Replace list</button><button data-a="sbadd">Add to list</button><button data-a="sbdiscard">Discard</button></div></div>';}
+ var C=sbCompare(j);
+ h+='<div class="mic-sum"><span>'+F.length+' coordinated</span><span>'+X.length+' exclusions</span><span>'+C.spare.length+' not used in the channel plan</span></div>';
+ h+='<h2>Against the channel plan</h2>';
+ if(!F.length&&!X.length)h+='<div class="empty">Import a SoundBase list to check the Wireless channel plan against it.</div>';
+ else h+=(C.issues.length?'<div class="checks">'+C.issues.map(function(c){return '<div class="ck ck-'+c[0]+'">'+esc(c[1])+'</div>';}).join('')+'</div>':'<div class="empty">Every planned frequency is on the coordinated list and clear of exclusions.</div>')+
+  (C.spare.length&&rows(j,'rfplan').some(function(p){return !p.freq;})?'<div class="bar" style="margin-top:8px"><button class="pri" data-a="sbfill">Fill empty channels from the list</button><span class="muted" style="font-size:.82rem">Goes in list order. Check the results in Wireless.</span></div>':'');
+ h+='<h2>Coordinated frequencies</h2>'+tableView(j,'sbfreqs',F.slice().sort(function(a,b){return (+a.freq)-(+b.freq);}));
+ h+='<h2>Exclusions</h2>'+tableView(j,'sbexcl',X);
+ return h;
+}
+
 // ---------- EVENTS ----------
 app.addEventListener('click',function(e){
  var b=e.target.closest('button,[data-open]');if(!b)return;
@@ -462,6 +557,10 @@ app.addEventListener('click',function(e){
  if(a==='home'){view={screen:store.jobs.length?'home':'new',step:0};return render();}
  if(a==='back'){view.step--;return render();}
  if(a==='next'){if(view.step===3)return createJob();view.step++;return render();}
+ if(a==='sbreplace'){sbApply(true);return;}
+ if(a==='sbadd'){sbApply(false);return;}
+ if(a==='sbdiscard'){sb.pending=null;render();return;}
+ if(a==='sbfill'){sbFill(job());return;}
  if(a==='wzadd'){var J=job(),R=rows(J,'radios'),pre=/^MCR|^MRK|RX/.test(wz.model)?'RX':'TX';for(var q=0;q<(+wz.qty||1);q++)R.push({id:uid(),model:wz.model,owner:wz.owner,label:pre+' '+((+wz.start||1)+q)});wz.start=(+wz.start||1)+(+wz.qty||1);save();return render();}
  if(a==='mode'){try{localStorage.setItem('crewsheet.mode',mode()==='dark'?'light':'dark');}catch(x){}applyMode();return render();}
  if(a==='edittable'){view.edit=!view.edit;return render();}
@@ -481,6 +580,8 @@ app.addEventListener('input',function(e){
 });
 app.addEventListener('change',function(e){
  var t=e.target;
+ if(t.id==='sbfile'&&t.files[0]){sbReadFile(t.files[0]);return;}
+ if(t.dataset.sbmap!=null){sb.pending.map[+t.dataset.sbmap]=t.value;render();return;}
  if(t.id==='file'&&t.files[0]){var f=t.files[0];readFile(f).then(function(g){extract(g.text,g.kind,f.name,g.images);}).catch(function(e){imp.err=e.message||String(e);render();});return;}
  if(t.dataset.op!=null){imp.result.ops[+t.dataset.op].on=t.checked;var ab=app.querySelector('[data-a=apply]');if(ab)ab.textContent='Apply '+imp.result.ops.filter(function(o){return o.on;}).length+' changes';return;}
  if(t.dataset.take){imp.result[t.dataset.take]=t.checked;return;}
@@ -495,9 +596,9 @@ function setVal(el,v,rerender){
  save();if(rerender&&(el.dataset.f==='day'||view.tab==='wireless'))render();
 }
 
-app.addEventListener('dragover',function(e){var d=e.target.closest('#drop');if(d){e.preventDefault();d.classList.add('over');}});
-app.addEventListener('dragleave',function(e){var d=e.target.closest('#drop');if(d)d.classList.remove('over');});
-app.addEventListener('drop',function(e){var d=e.target.closest('#drop');if(!d)return;e.preventDefault();d.classList.remove('over');var f=e.dataTransfer.files[0];if(f)readFile(f).then(function(g){extract(g.text,g.kind,f.name,g.images);}).catch(function(x){imp.err=x.message||String(x);render();});});
+app.addEventListener('dragover',function(e){var d=e.target.closest('#drop,#sbdrop');if(d){e.preventDefault();d.classList.add('over');}});
+app.addEventListener('dragleave',function(e){var d=e.target.closest('#drop,#sbdrop');if(d)d.classList.remove('over');});
+app.addEventListener('drop',function(e){var sd=e.target.closest('#sbdrop');if(sd){e.preventDefault();sd.classList.remove('over');if(e.dataTransfer.files[0])sbReadFile(e.dataTransfer.files[0]);return;}var d=e.target.closest('#drop');if(!d)return;e.preventDefault();d.classList.remove('over');var f=e.dataTransfer.files[0];if(f)readFile(f).then(function(g){extract(g.text,g.kind,f.name,g.images);}).catch(function(x){imp.err=x.message||String(x);render();});});
 render();
 })();
 </script>
